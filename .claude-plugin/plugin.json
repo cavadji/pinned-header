@@ -1,0 +1,1 @@
+{ "name": "pinned-header", "version": "0.1.0", "description": "Keeps an animated mascot, the Claude Code version and the working folder always on screen above the prompt", "types": "./types/index.d.ts" }

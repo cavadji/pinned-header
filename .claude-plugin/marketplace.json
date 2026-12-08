@@ -1,0 +1,5 @@
+{
+  "name": "pinned-header",
+  "owner": { "name": "cavadji" },
+  "plugins": [{ "name": "pinned-header", "source": "./" }]
+}
