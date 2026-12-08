@@ -163,12 +163,10 @@ function shortLabel(label: string, fallback: string): string {
 }
 
 // The rows drawn above a dialog of Claude Code's (the footer, and the header in it, may be
-// hidden while it is up): the mascot with the label in big letters, then the detail.
-function questionRows(ask: Pending, columns: number): { art: string[]; big: string[]; detail: string[] } {
+// hidden while it is up): the mascot, beside it the label highlighted and the detail.
+function questionRows(ask: Pending, columns: number): { art: string[]; label: string; side: string[] } {
   const room = Math.max(columns - SPACE - GAP - 2, 10)
-  const big = bigWidth(ask.label) <= room ? bigText(ask.label) : [cut(ask.label, room), '']
-  const detail = twoLines(ask.detail, Math.max(columns - 2, 10)).filter(line => line !== '')
-  return { art: mascot(0), big, detail }
+  return { art: mascot(0), label: ` ${cut(ask.label.toUpperCase(), room - 2)} `, side: ['', ...twoLines(ask.detail, room)] }
 }
 
 // A new question: keep it, and have the screen drawn again a moment later, once the dialog
@@ -236,49 +234,47 @@ const FONT: Record<string, string> = {
   "'": '.#. .#. ... ... ...',
 }
 
-// Each dot of the font becomes 2 by 2 braille dots, so a letter is 3 columns by 3 rows of thin
-// dots: light strokes rather than solid blocks.
-const BRAILLE_BITS = [
-  [0x01, 0x08],
-  [0x02, 0x10],
-  [0x04, 0x20],
-  [0x40, 0x80],
-]
-
-// Each letter is the font as it is: 3 dots wide and 5 high, in 2 columns and 2 rows of braille
-// (4 by 8 dots), with a blank dot column after it and a blank dot row above, so 2 rows in all.
-const LETTER = 2
-const bigWidth = (text: string): number => Array.from(text).length * LETTER
+// Big letters for short messages with no detail: the 3x5 font in solid half blocks, 3 columns
+// and 3 rows a letter, a blank column between letters. Solid blocks read better than dots.
 
 function bigText(text: string): string[] {
-  const rows = ['', '']
-  for (const ch of Array.from(text.toUpperCase())) {
+  const rows = ['', '', '']
+  for (const [i, ch] of Array.from(text.toUpperCase()).entries()) {
     const g = (FONT[ch] ?? '... ... ... ... ...').split(' ')
-    const on = (x: number, y: number): boolean => y >= 1 && y <= 5 && x < 3 && (g[y - 1] ?? '...')[x] === '#'
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < LETTER; c++) {
-        let bits = 0
-        for (let dy = 0; dy < 4; dy++) {
-          for (let dx = 0; dx < 2; dx++) {
-            if (on(c * 2 + dx, r * 4 + dy)) bits |= BRAILLE_BITS[dy]?.[dx] ?? 0
-          }
-        }
-        rows[r] += String.fromCharCode(0x2800 + bits)
+    const on = (x: number, y: number): boolean => (g[y] ?? '...')[x] === '#'
+    for (let r = 0; r < 3; r++) {
+      if (i > 0) rows[r] += ' '
+      for (let x = 0; x < 3; x++) {
+        const top = on(x, r * 2)
+        const bottom = on(x, r * 2 + 1)
+        rows[r] += top && bottom ? '█' : top ? '▀' : bottom ? '▄' : ' '
       }
     }
   }
   return rows
 }
 
+// A message with a detail: its label in plain capitals, bold on the main colour (inverse),
+// then the detail over the next 2 lines.
+function labelled(label: string, detail: string, w: number, detailColour: string): string[] {
+  const [a, b] = twoLines(detail, w)
+  return [`${V}\u001b[1;7m ${cut(label.toUpperCase(), w - 2)} ${R}`, `${detailColour}${a}${R}`, `${detailColour}${b}${R}`]
+}
+
+// A short message alone in big letters; one with a detail as a highlighted label and the detail.
+function shown(label: string, detail: string, w: number, n: number, detailColour: string): string[] {
+  return detail.trim() === '' ? bigFit(label, w, n).map(row => `${M}${row}${R}`) : labelled(label, detail, w, detailColour)
+}
+
 // Big letters in a space of w columns: as they are when they fit, else scrolling left
-// 1 column (half a letter) a frame, round and round, with a gap between the end and the start.
+// 2 columns (half a letter) a frame, round and round, with a gap between the end and the start.
 function bigFit(text: string, w: number, n: number): string[] {
   const rows = bigText(text)
   const width = Array.from(rows[0] ?? '').length
   if (width <= w) return rows
-  const loop = rows.map(row => Array.from(row + '    '))
+  const loop = rows.map(row => Array.from(row + '      '))
   const total = loop[0]?.length ?? 1
-  const start = n % total
+  const start = (n * 2) % total
   return loop.map(cells => Array.from({ length: w }, (_, i) => cells[(start + i) % total]).join(''))
 }
 
@@ -303,30 +299,26 @@ async function sideLines($: EngineInterface, n: number, w: number, isWorking: bo
   // header, so the bottom line's buttons can be tapped. They come back when the menu closes.
   const isMenuOpen = (await read($, buttonsShown)) || (await read($, colourMenu)) || (await read($, madeView)) >= 0 || (await read($, titleMode))
   if (pending !== null && !isMenuOpen) {
-    return [...bigFit(pending.label, w, n).map(row => `${M}${row}${R}`), `${V}${cut(pending.detail, w)}${R}`]
+    return shown(pending.label, pending.detail, w, n, V)
   }
-  // What Claude's last reply asks the person to do: its label in big letters, the detail
-  // under it, until the person sends something.
+  // What Claude's last reply asks the person to do, until the person sends something: big
+  // letters when it is short and needs no detail, else the label highlighted and the detail.
   const ask = await read($, callout)
   if (ask !== null && !isMenuOpen) {
-    return [...bigFit(ask.label, w, n).map(row => `${M}${row}${R}`), `${fg(247)}${cut(ask.detail, w)}${R}`]
+    return shown(ask.label, ask.detail, w, n, fg(247))
   }
   const typed = await read($, typedTitle)
   if (typed !== null) {
     // The end of what is typed stays in view: the big letters are cut from the left.
-    const rows = bigText(`${typed}_`)
-    return [
-      ...rows.map(row => {
-        const cells = Array.from(row)
-        return `${M}${cells.slice(Math.max(cells.length - w, 0)).join('')}${R}`
-      }),
-      `${D}Enter sets the title${R}`,
-    ]
+    return bigText(`${typed}_`).map(row => {
+      const cells = Array.from(row)
+      return `${M}${cells.slice(Math.max(cells.length - w, 0)).join('')}${R}`
+    })
   }
   if (await read($, titleMode)) {
     // Still, not scrolling: the Auto and Type buttons are on the bottom line.
     const ask = 'New job title?'
-    return [...bigFit(ask, w, 0).map(row => `${M}${row}${R}`), `${D}✦ Auto or ⌨ Type, below${R}`]
+    return bigFit(ask, w, 0).map(row => `${M}${row}${R}`)
   }
   const view = await read($, madeView)
   if (view >= 0) {
@@ -747,11 +739,12 @@ export const register: Register = on => {
         {q.art.map((row, i) => (
           <Text key={`q${i}`}>
             <Text color={MAIN}>{row + ' '.repeat(GAP)}</Text>
-            <Text color={MAIN_MID}>{q.big[i] ?? ''}</Text>
+            {i === 0 ? (
+              <Text bold inverse color={MAIN}>{q.label}</Text>
+            ) : (
+              <Text color={MAIN}>{q.side[i] ?? ''}</Text>
+            )}
           </Text>
-        ))}
-        {q.detail.map((line, i) => (
-          <Text key={`d${i}`} color={MAIN}>{line}</Text>
         ))}
         {beneath}
       </Box>
@@ -777,11 +770,12 @@ export const register: Register = on => {
         {q.art.map((row, i) => (
           <Text key={`q${i}`}>
             <Text color={MAIN}>{row + ' '.repeat(GAP)}</Text>
-            <Text color={MAIN_MID}>{q.big[i] ?? ''}</Text>
+            {i === 0 ? (
+              <Text bold inverse color={MAIN}>{q.label}</Text>
+            ) : (
+              <Text color={MAIN}>{q.side[i] ?? ''}</Text>
+            )}
           </Text>
-        ))}
-        {q.detail.map((line, i) => (
-          <Text key={`d${i}`} color={MAIN}>{line}</Text>
         ))}
         {beneath}
       </Box>
