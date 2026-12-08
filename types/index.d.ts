@@ -1,6 +1,6 @@
 export type HeaderInfo = { version: string; cwd: string; path?: string; user: string; home: string }
 export type Callout = { label: string; detail: string }
-export type Made = { kind: 'file' | 'page'; label: string; link: string; tidy: string }
+export type Made = { kind: 'file' | 'page' | 'text'; label: string; link: string; tidy: string }
 export type Usage = {
   context: number | null
   tokens: number | null

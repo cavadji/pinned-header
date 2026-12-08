@@ -2,8 +2,8 @@
 
 A Claude Code mod that keeps an animated mascot header under the prompt: a ready/working spark, a short job
 title, your user and working folder, and usage figures (tokens, 5-hour limit, cost in euros). A ••• menu offers
-version, colour (8 choices), title (auto or typed with `/title`), a list of files and pages made in the session,
-compact and stop.
+version, colour (8 choices), title (auto or typed with `/title`), a list of files and pages made in the session
+and of the code blocks in Claude's replies (commands, config) with a Copy button, compact and stop.
 
 Unofficial community mod; not made or endorsed by Anthropic.
 

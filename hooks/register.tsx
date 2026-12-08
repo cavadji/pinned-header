@@ -163,12 +163,10 @@ function shortLabel(label: string, fallback: string): string {
 }
 
 // The rows drawn above a dialog of Claude Code's (the footer, and the header in it, may be
-// hidden while it is up): the mascot with the label in big letters, then the detail.
-function questionRows(ask: Pending, columns: number): { art: string[]; big: string[]; detail: string[] } {
+// hidden while it is up): the mascot, beside it the label highlighted and the detail.
+function questionRows(ask: Pending, columns: number): { art: string[]; label: string; side: string[] } {
   const room = Math.max(columns - SPACE - GAP - 2, 10)
-  const big = Array.from(ask.label).length * 4 - 1 <= room ? bigText(ask.label) : [cut(ask.label, room), '', '']
-  const detail = twoLines(ask.detail, Math.max(columns - 2, 10)).filter(line => line !== '')
-  return { art: mascot(0), big, detail }
+  return { art: mascot(0), label: ` ${cut(ask.label.toUpperCase(), room - 2)} `, side: ['', ...twoLines(ask.detail, room)] }
 }
 
 // A new question: keep it, and have the screen drawn again a moment later, once the dialog
@@ -236,43 +234,40 @@ const FONT: Record<string, string> = {
   "'": '.#. .#. ... ... ...',
 }
 
-// Each dot of the font becomes 2 by 2 braille dots, so a letter is 3 columns by 3 rows of thin
-// dots: light strokes rather than solid blocks.
-const BRAILLE_BITS = [
-  [0x01, 0x08],
-  [0x02, 0x10],
-  [0x04, 0x20],
-  [0x40, 0x80],
-]
+// Big letters for short messages with no detail: the 3x5 font in solid half blocks, 3 columns
+// and 3 rows a letter, a blank column between letters. Solid blocks read better than dots.
 
 function bigText(text: string): string[] {
   const rows = ['', '', '']
-  for (const ch of Array.from(text.toUpperCase())) {
+  for (const [i, ch] of Array.from(text.toUpperCase()).entries()) {
     const g = (FONT[ch] ?? '... ... ... ... ...').split(' ')
-    // The letter scaled up twice: 6 dots wide, 10 high, one blank dot row above and below.
-    const on = (x: number, y: number): boolean => {
-      const fy = Math.floor((y - 1) / 2)
-      const fx = Math.floor(x / 2)
-      return y >= 1 && fy < 5 && (g[fy] ?? '...')[fx] === '#'
-    }
+    const on = (x: number, y: number): boolean => (g[y] ?? '...')[x] === '#'
     for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) {
-        let bits = 0
-        for (let dy = 0; dy < 4; dy++) {
-          for (let dx = 0; dx < 2; dx++) {
-            if (on(c * 2 + dx, r * 4 + dy)) bits |= BRAILLE_BITS[dy]?.[dx] ?? 0
-          }
-        }
-        rows[r] += String.fromCharCode(0x2800 + bits)
+      if (i > 0) rows[r] += ' '
+      for (let x = 0; x < 3; x++) {
+        const top = on(x, r * 2)
+        const bottom = on(x, r * 2 + 1)
+        rows[r] += top && bottom ? '█' : top ? '▀' : bottom ? '▄' : ' '
       }
-      rows[r] += ' '
     }
   }
   return rows
 }
 
+// A message with a detail: its label in plain capitals, bold on the main colour (inverse),
+// then the detail over the next 2 lines.
+function labelled(label: string, detail: string, w: number, detailColour: string): string[] {
+  const [a, b] = twoLines(detail, w)
+  return [`${V}\u001b[1;7m ${cut(label.toUpperCase(), w - 2)} ${R}`, `${detailColour}${a}${R}`, `${detailColour}${b}${R}`]
+}
+
+// A short message alone in big letters; one with a detail as a highlighted label and the detail.
+function shown(label: string, detail: string, w: number, n: number, detailColour: string): string[] {
+  return detail.trim() === '' ? bigFit(label, w, n).map(row => `${M}${row}${R}`) : labelled(label, detail, w, detailColour)
+}
+
 // Big letters in a space of w columns: as they are when they fit, else scrolling left
-// 2 columns a frame, round and round, with a gap between the end and the start.
+// 2 columns (half a letter) a frame, round and round, with a gap between the end and the start.
 function bigFit(text: string, w: number, n: number): string[] {
   const rows = bigText(text)
   const width = Array.from(rows[0] ?? '').length
@@ -300,44 +295,45 @@ function twoLines(text: string, w: number): [string, string] {
 // The 3 lines right of the mascot: a question Claude Code is asking, a message,
 // or (most of the time) state and job title, user and home, folder.
 async function sideLines($: EngineInterface, n: number, w: number, isWorking: boolean): Promise<string[]> {
-  if (pending !== null) {
-    return bigFit(pending.label, w, n).map(row => `${M}${row}${R}`)
-    const [a, b] = twoLines(pending.detail, w)
-    return [`${B}${V}⚠ ${cut(pending.heading, w - 2)}${R}`, `${V}${a}${R}`, `${D}${b}${R}`]
+  // While a menu is open the big letters rest: no question or "do this" request moving in the
+  // header, so the bottom line's buttons can be tapped. They come back when the menu closes.
+  const isMenuOpen = (await read($, buttonsShown)) || (await read($, colourMenu)) || (await read($, madeView)) >= 0 || (await read($, titleMode))
+  if (pending !== null && !isMenuOpen) {
+    return shown(pending.label, pending.detail, w, n, V)
   }
-  // What Claude's last reply asks the person to do: its label in big letters, the detail
-  // in normal text in turn, until the person sends something.
+  // What Claude's last reply asks the person to do, until the person sends something: big
+  // letters when it is short and needs no detail, else the label highlighted and the detail.
   const ask = await read($, callout)
-  if (ask !== null) {
-    const fits = Array.from(ask.label).length * 4 - 1 <= w
-    // A label that fits stays, the detail shown in turn; one that scrolls goes round once
-    // between each showing of the detail.
-    const cycle = fits ? 16 : Math.ceil((Array.from(ask.label).length * 4 + 6) / 2) + 6
-    if (n % cycle < cycle - 6 || ask.detail === '') {
-      return bigFit(ask.label, w, n % cycle).map(row => `${M}${row}${R}`)
-    }
-    const [a, b] = twoLines(ask.detail, w)
-    return [`${B}${V}➜ ${cut(ask.label, w - 2)}${R}`, `${fg(247)}${a}${R}`, `${fg(247)}${b}${R}`]
+  if (ask !== null && !isMenuOpen) {
+    return shown(ask.label, ask.detail, w, n, fg(247))
   }
   const typed = await read($, typedTitle)
   if (typed !== null) {
     // The end of what is typed stays in view: the big letters are cut from the left.
-    const rows = bigText(`${typed}_`)
-    return rows.map(row => {
+    return bigText(`${typed}_`).map(row => {
       const cells = Array.from(row)
       return `${M}${cells.slice(Math.max(cells.length - w, 0)).join('')}${R}`
     })
   }
   if (await read($, titleMode)) {
+    // Still, not scrolling: the Auto and Type buttons are on the bottom line.
     const ask = 'New job title?'
-    return bigFit(ask, w, n).map(row => `${M}${row}${R}`)
+    return bigFit(ask, w, 0).map(row => `${M}${row}${R}`)
   }
   const view = await read($, madeView)
   if (view >= 0) {
     const list = await read($, made)
     const item = list[view]
     if (item === undefined) {
-      return [`${B}${V}▤ Artifacts of this session${R}`, `${fg(247)}Nothing made yet: no file changed, no page published.${R}`, '']
+      return [`${B}${V}▤ Artifacts of this session${R}`, `${fg(247)}Nothing yet: no file changed, no page published, no text to copy.${R}`, '']
+    }
+    if (item.kind === 'text') {
+      const lines = item.link.split('\n').length
+      return [
+        `${B}${V}▤ ${view + 1}/${list.length}  text · ${lines} line${lines === 1 ? '' : 's'}, ${width(item.link)} characters${R}`,
+        `${fg(247)}${cut(item.tidy, w)}${R}`,
+        `${fg(243)}◀ ▶ to move · ⧉ Copy puts the whole text on the clipboard${R}`,
+      ]
     }
     const link = width(item.tidy) > w ? '…' + Array.from(item.tidy).slice(-(w - 1)).join('') : item.tidy
     return [
@@ -522,8 +518,21 @@ async function copyMade($: EngineInterface, surface: RenderSurface): Promise<voi
   const item = (await read($, made))[await read($, madeView)]
   if (item === undefined) return
   const r = await $.ui.copy({ text: item.link, surface }).catch(() => null)
-  await say($, r?.isCopied ? `Copied: ${item.link}` : `Could not copy here. ${item.link}`)
+  const what = item.kind === 'text' ? `text (${width(item.link)} characters)` : item.link
+  await say($, r?.isCopied ? `Copied: ${what}` : `Could not copy here. ${item.kind === 'text' ? 'Select it in the chat instead.' : item.link}`)
   await update($, madeView, () => -1)
+}
+
+// The code blocks of a reply (commands, config, text to paste), each one an item to copy.
+function codeBlocks(answer: string): Made[] {
+  const found: Made[] = []
+  for (const m of answer.matchAll(/```[^\n]*\n([\s\S]*?)```/g)) {
+    const text = (m[1] ?? '').replace(/\n$/, '')
+    if (text.trim() === '' || text.length > 8000) continue
+    const first = text.split('\n').find(line => line.trim() !== '')?.trim() ?? ''
+    found.push({ kind: 'text', label: Array.from(first).slice(0, 60).join(''), link: text, tidy: first })
+  }
+  return found
 }
 
 function remember(list: Made[], item: Made): Made[] {
@@ -626,6 +635,10 @@ export const register: Register = on => {
       pending = null
       if (e.reason !== 'refusal' && !e.isAborted && e.answer.trim() !== '') {
         void readCallout($, e.answer)
+        const texts = codeBlocks(e.answer)
+        if (texts.length > 0) {
+          await update($, made, list => texts.reduce(remember, list))
+        }
       }
     }
     return next(e)
@@ -635,7 +648,8 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     if (!('deny' in result && result.deny !== undefined) && result.isError !== true) {
-      const input = (e.input ?? {}) as Record<string, unknown>
+      // Claude Code 2.1.339 puts a call's fields on the event itself; earlier builds had them in e.input.
+      const input = ('input' in e && typeof e.input === 'object' && e.input !== null ? e.input : e) as unknown as Record<string, unknown>
       const path = input.file_path ?? input.notebook_path
       if ((e.tool === 'Write' || e.tool === 'Edit' || e.tool === 'NotebookEdit') && typeof path === 'string') {
         const data = await read($, info)
@@ -725,11 +739,12 @@ export const register: Register = on => {
         {q.art.map((row, i) => (
           <Text key={`q${i}`}>
             <Text color={MAIN}>{row + ' '.repeat(GAP)}</Text>
-            <Text color={MAIN_MID}>{q.big[i] ?? ''}</Text>
+            {i === 0 ? (
+              <Text bold inverse color={MAIN}>{q.label}</Text>
+            ) : (
+              <Text color={MAIN}>{q.side[i] ?? ''}</Text>
+            )}
           </Text>
-        ))}
-        {q.detail.map((line, i) => (
-          <Text key={`d${i}`} color={MAIN}>{line}</Text>
         ))}
         {beneath}
       </Box>
@@ -755,11 +770,12 @@ export const register: Register = on => {
         {q.art.map((row, i) => (
           <Text key={`q${i}`}>
             <Text color={MAIN}>{row + ' '.repeat(GAP)}</Text>
-            <Text color={MAIN_MID}>{q.big[i] ?? ''}</Text>
+            {i === 0 ? (
+              <Text bold inverse color={MAIN}>{q.label}</Text>
+            ) : (
+              <Text color={MAIN}>{q.side[i] ?? ''}</Text>
+            )}
           </Text>
-        ))}
-        {q.detail.map((line, i) => (
-          <Text key={`d${i}`} color={MAIN}>{line}</Text>
         ))}
         {beneath}
       </Box>
@@ -830,11 +846,11 @@ export const register: Register = on => {
               <Button key={b.key} plain onPress={b.press}>
                 <Text bold color={MAIN}>{b.label}</Text>
               </Button>
-              <Text key={`s-${b.key}`}>{'  '}</Text>
+              <Text key={`s-${b.key}`}>{' '}</Text>
             </Box>
           ))}
           <Button key="copy" plain onPress={press => void safely($, 'copyMade', () => copyMade($, press.surface))}>
-            <Text bold color={MAIN}>{'⧉ Copy'}</Text>
+            <Text bold color={MAIN}>{'⧉ Copy  '}</Text>
           </Button>
         </Box>
       )
