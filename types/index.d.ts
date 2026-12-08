@@ -18,6 +18,7 @@ declare module 'claude-code' {
       title: string | null
       buttonsShown: boolean
       note: string | null
+      copied: 'ok' | 'fail' | null
       choice: number
       colour: number
       colourMenu: boolean
