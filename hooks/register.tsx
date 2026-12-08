@@ -300,7 +300,10 @@ function twoLines(text: string, w: number): [string, string] {
 // The 3 lines right of the mascot: a question Claude Code is asking, a message,
 // or (most of the time) state and job title, user and home, folder.
 async function sideLines($: EngineInterface, n: number, w: number, isWorking: boolean): Promise<string[]> {
-  if (pending !== null) {
+  // While a menu is open the big letters rest: no question or "do this" request moving in the
+  // header, so the bottom line's buttons can be tapped. They come back when the menu closes.
+  const isMenuOpen = (await read($, buttonsShown)) || (await read($, colourMenu)) || (await read($, madeView)) >= 0 || (await read($, titleMode))
+  if (pending !== null && !isMenuOpen) {
     return bigFit(pending.label, w, n).map(row => `${M}${row}${R}`)
     const [a, b] = twoLines(pending.detail, w)
     return [`${B}${V}⚠ ${cut(pending.heading, w - 2)}${R}`, `${V}${a}${R}`, `${D}${b}${R}`]
@@ -308,7 +311,7 @@ async function sideLines($: EngineInterface, n: number, w: number, isWorking: bo
   // What Claude's last reply asks the person to do: its label in big letters, the detail
   // in normal text in turn, until the person sends something.
   const ask = await read($, callout)
-  if (ask !== null) {
+  if (ask !== null && !isMenuOpen) {
     const fits = Array.from(ask.label).length * 4 - 1 <= w
     // A label that fits stays, the detail shown in turn; one that scrolls goes round once
     // between each showing of the detail.
@@ -329,8 +332,9 @@ async function sideLines($: EngineInterface, n: number, w: number, isWorking: bo
     })
   }
   if (await read($, titleMode)) {
+    // Still, not scrolling: the Auto and Type buttons are on the bottom line.
     const ask = 'New job title?'
-    return bigFit(ask, w, n).map(row => `${M}${row}${R}`)
+    return bigFit(ask, w, 0).map(row => `${M}${row}${R}`)
   }
   const view = await read($, madeView)
   if (view >= 0) {
