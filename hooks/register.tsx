@@ -166,7 +166,7 @@ function shortLabel(label: string, fallback: string): string {
 // hidden while it is up): the mascot with the label in big letters, then the detail.
 function questionRows(ask: Pending, columns: number): { art: string[]; big: string[]; detail: string[] } {
   const room = Math.max(columns - SPACE - GAP - 2, 10)
-  const big = Array.from(ask.label).length * 4 - 1 <= room ? bigText(ask.label) : [cut(ask.label, room), '', '']
+  const big = bigWidth(ask.label) <= room ? bigText(ask.label) : [cut(ask.label, room), '']
   const detail = twoLines(ask.detail, Math.max(columns - 2, 10)).filter(line => line !== '')
   return { art: mascot(0), big, detail }
 }
@@ -245,18 +245,18 @@ const BRAILLE_BITS = [
   [0x40, 0x80],
 ]
 
+// Each letter is the font as it is: 3 dots wide and 5 high, in 2 columns and 2 rows of braille
+// (4 by 8 dots), with a blank dot column after it and a blank dot row above, so 2 rows in all.
+const LETTER = 2
+const bigWidth = (text: string): number => Array.from(text).length * LETTER
+
 function bigText(text: string): string[] {
-  const rows = ['', '', '']
+  const rows = ['', '']
   for (const ch of Array.from(text.toUpperCase())) {
     const g = (FONT[ch] ?? '... ... ... ... ...').split(' ')
-    // The letter scaled up twice: 6 dots wide, 10 high, one blank dot row above and below.
-    const on = (x: number, y: number): boolean => {
-      const fy = Math.floor((y - 1) / 2)
-      const fx = Math.floor(x / 2)
-      return y >= 1 && fy < 5 && (g[fy] ?? '...')[fx] === '#'
-    }
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) {
+    const on = (x: number, y: number): boolean => y >= 1 && y <= 5 && x < 3 && (g[y - 1] ?? '...')[x] === '#'
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < LETTER; c++) {
         let bits = 0
         for (let dy = 0; dy < 4; dy++) {
           for (let dx = 0; dx < 2; dx++) {
@@ -265,21 +265,20 @@ function bigText(text: string): string[] {
         }
         rows[r] += String.fromCharCode(0x2800 + bits)
       }
-      rows[r] += ' '
     }
   }
   return rows
 }
 
 // Big letters in a space of w columns: as they are when they fit, else scrolling left
-// 2 columns a frame, round and round, with a gap between the end and the start.
+// 1 column (half a letter) a frame, round and round, with a gap between the end and the start.
 function bigFit(text: string, w: number, n: number): string[] {
   const rows = bigText(text)
   const width = Array.from(rows[0] ?? '').length
   if (width <= w) return rows
-  const loop = rows.map(row => Array.from(row + '      '))
+  const loop = rows.map(row => Array.from(row + '    '))
   const total = loop[0]?.length ?? 1
-  const start = (n * 2) % total
+  const start = n % total
   return loop.map(cells => Array.from({ length: w }, (_, i) => cells[(start + i) % total]).join(''))
 }
 
@@ -304,44 +303,45 @@ async function sideLines($: EngineInterface, n: number, w: number, isWorking: bo
   // header, so the bottom line's buttons can be tapped. They come back when the menu closes.
   const isMenuOpen = (await read($, buttonsShown)) || (await read($, colourMenu)) || (await read($, madeView)) >= 0 || (await read($, titleMode))
   if (pending !== null && !isMenuOpen) {
-    return bigFit(pending.label, w, n).map(row => `${M}${row}${R}`)
-    const [a, b] = twoLines(pending.detail, w)
-    return [`${B}${V}⚠ ${cut(pending.heading, w - 2)}${R}`, `${V}${a}${R}`, `${D}${b}${R}`]
+    return [...bigFit(pending.label, w, n).map(row => `${M}${row}${R}`), `${V}${cut(pending.detail, w)}${R}`]
   }
   // What Claude's last reply asks the person to do: its label in big letters, the detail
-  // in normal text in turn, until the person sends something.
+  // under it, until the person sends something.
   const ask = await read($, callout)
   if (ask !== null && !isMenuOpen) {
-    const fits = Array.from(ask.label).length * 4 - 1 <= w
-    // A label that fits stays, the detail shown in turn; one that scrolls goes round once
-    // between each showing of the detail.
-    const cycle = fits ? 16 : Math.ceil((Array.from(ask.label).length * 4 + 6) / 2) + 6
-    if (n % cycle < cycle - 6 || ask.detail === '') {
-      return bigFit(ask.label, w, n % cycle).map(row => `${M}${row}${R}`)
-    }
-    const [a, b] = twoLines(ask.detail, w)
-    return [`${B}${V}➜ ${cut(ask.label, w - 2)}${R}`, `${fg(247)}${a}${R}`, `${fg(247)}${b}${R}`]
+    return [...bigFit(ask.label, w, n).map(row => `${M}${row}${R}`), `${fg(247)}${cut(ask.detail, w)}${R}`]
   }
   const typed = await read($, typedTitle)
   if (typed !== null) {
     // The end of what is typed stays in view: the big letters are cut from the left.
     const rows = bigText(`${typed}_`)
-    return rows.map(row => {
-      const cells = Array.from(row)
-      return `${M}${cells.slice(Math.max(cells.length - w, 0)).join('')}${R}`
-    })
+    return [
+      ...rows.map(row => {
+        const cells = Array.from(row)
+        return `${M}${cells.slice(Math.max(cells.length - w, 0)).join('')}${R}`
+      }),
+      `${D}Enter sets the title${R}`,
+    ]
   }
   if (await read($, titleMode)) {
     // Still, not scrolling: the Auto and Type buttons are on the bottom line.
     const ask = 'New job title?'
-    return bigFit(ask, w, 0).map(row => `${M}${row}${R}`)
+    return [...bigFit(ask, w, 0).map(row => `${M}${row}${R}`), `${D}✦ Auto or ⌨ Type, below${R}`]
   }
   const view = await read($, madeView)
   if (view >= 0) {
     const list = await read($, made)
     const item = list[view]
     if (item === undefined) {
-      return [`${B}${V}▤ Artifacts of this session${R}`, `${fg(247)}Nothing made yet: no file changed, no page published.${R}`, '']
+      return [`${B}${V}▤ Artifacts of this session${R}`, `${fg(247)}Nothing yet: no file changed, no page published, no text to copy.${R}`, '']
+    }
+    if (item.kind === 'text') {
+      const lines = item.link.split('\n').length
+      return [
+        `${B}${V}▤ ${view + 1}/${list.length}  text · ${lines} line${lines === 1 ? '' : 's'}, ${width(item.link)} characters${R}`,
+        `${fg(247)}${cut(item.tidy, w)}${R}`,
+        `${fg(243)}◀ ▶ to move · ⧉ Copy puts the whole text on the clipboard${R}`,
+      ]
     }
     const link = width(item.tidy) > w ? '…' + Array.from(item.tidy).slice(-(w - 1)).join('') : item.tidy
     return [
@@ -526,8 +526,21 @@ async function copyMade($: EngineInterface, surface: RenderSurface): Promise<voi
   const item = (await read($, made))[await read($, madeView)]
   if (item === undefined) return
   const r = await $.ui.copy({ text: item.link, surface }).catch(() => null)
-  await say($, r?.isCopied ? `Copied: ${item.link}` : `Could not copy here. ${item.link}`)
+  const what = item.kind === 'text' ? `text (${width(item.link)} characters)` : item.link
+  await say($, r?.isCopied ? `Copied: ${what}` : `Could not copy here. ${item.kind === 'text' ? 'Select it in the chat instead.' : item.link}`)
   await update($, madeView, () => -1)
+}
+
+// The code blocks of a reply (commands, config, text to paste), each one an item to copy.
+function codeBlocks(answer: string): Made[] {
+  const found: Made[] = []
+  for (const m of answer.matchAll(/```[^\n]*\n([\s\S]*?)```/g)) {
+    const text = (m[1] ?? '').replace(/\n$/, '')
+    if (text.trim() === '' || text.length > 8000) continue
+    const first = text.split('\n').find(line => line.trim() !== '')?.trim() ?? ''
+    found.push({ kind: 'text', label: Array.from(first).slice(0, 60).join(''), link: text, tidy: first })
+  }
+  return found
 }
 
 function remember(list: Made[], item: Made): Made[] {
@@ -630,6 +643,10 @@ export const register: Register = on => {
       pending = null
       if (e.reason !== 'refusal' && !e.isAborted && e.answer.trim() !== '') {
         void readCallout($, e.answer)
+        const texts = codeBlocks(e.answer)
+        if (texts.length > 0) {
+          await update($, made, list => texts.reduce(remember, list))
+        }
       }
     }
     return next(e)
@@ -639,7 +656,8 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     if (!('deny' in result && result.deny !== undefined) && result.isError !== true) {
-      const input = (e.input ?? {}) as Record<string, unknown>
+      // Claude Code 2.1.339 puts a call's fields on the event itself; earlier builds had them in e.input.
+      const input = ('input' in e && typeof e.input === 'object' && e.input !== null ? e.input : e) as unknown as Record<string, unknown>
       const path = input.file_path ?? input.notebook_path
       if ((e.tool === 'Write' || e.tool === 'Edit' || e.tool === 'NotebookEdit') && typeof path === 'string') {
         const data = await read($, info)
