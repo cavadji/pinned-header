@@ -17,6 +17,8 @@ const titleMode = atom({ plugin: 'pinned-header', key: 'titleMode' } as const, f
 const typedTitle = atom({ plugin: 'pinned-header', key: 'typedTitle' } as const, null as string | null)
 const callout = atom({ plugin: 'pinned-header', key: 'callout' } as const, null as Callout | null)
 const note = atom({ plugin: 'pinned-header', key: 'note' } as const, null as string | null)
+// What the Copy button says for a few seconds after a press: copied, not copied, or its usual label.
+const copied = atom({ plugin: 'pinned-header', key: 'copied' } as const, null as 'ok' | 'fail' | null)
 
 // The mascot at its original size (9 columns), walking about in a 15-column space:
 // as wide as "⏵⏵ auto mode on" under it.
@@ -508,6 +510,7 @@ async function openMade($: EngineInterface): Promise<void> {
 }
 
 async function moveMade($: EngineInterface, by: number): Promise<void> {
+  await update($, copied, () => null)
   const count = (await read($, made)).length
   if (count > 0) await update($, madeView, v => (v + by + count) % count)
   stop(closeTimer)
@@ -519,8 +522,19 @@ async function copyMade($: EngineInterface, surface: RenderSurface): Promise<voi
   if (item === undefined) return
   const r = await $.ui.copy({ text: item.link, surface }).catch(() => null)
   const what = item.kind === 'text' ? `text (${width(item.link)} characters)` : item.link
-  await say($, r?.isCopied ? `Copied: ${what}` : `Could not copy here. ${item.kind === 'text' ? 'Select it in the chat instead.' : item.link}`)
-  await update($, madeView, () => -1)
+  const isCopied = r?.isCopied === true
+  const why = r !== null && !r.isCopied ? ` (${r.reason})` : ''
+  // The button itself answers, a toast repeats it, and the header keeps the line after the menu closes.
+  await update($, copied, () => (isCopied ? 'ok' : 'fail'))
+  $.ui.toast(
+    isCopied
+      ? `✓ Copied to clipboard: ${item.kind === 'text' ? `${width(item.link)} characters` : item.link}`
+      : `✗ Not copied${why}. ${item.kind === 'text' ? 'Select it in the chat instead.' : item.link}`,
+    { timeoutMs: 5000 },
+  )
+  await say($, isCopied ? `Copied: ${what}` : `Could not copy here${why}. ${item.kind === 'text' ? 'Select it in the chat instead.' : item.link}`)
+  stop(closeTimer)
+  closeTimer = $.clock.after(3000, () => void closeMenu($))
 }
 
 // The code blocks of a reply (commands, config, text to paste), each one an item to copy.
@@ -546,6 +560,7 @@ async function closeMenu($: EngineInterface): Promise<void> {
   await update($, colourMenu, () => false)
   await update($, madeView, () => -1)
   await update($, titleMode, () => false)
+  await update($, copied, () => null)
 }
 
 async function showVersionFor($: EngineInterface): Promise<void> {
@@ -821,6 +836,7 @@ export const register: Register = on => {
     const isColours = await read($, colourMenu)
     const isMade = (await read($, madeView)) >= 0
     const isTitle = await read($, titleMode)
+    const copyState = await read($, copied)
     let left = usageRow
     if (isTitle) {
       left = (
@@ -850,7 +866,9 @@ export const register: Register = on => {
             </Box>
           ))}
           <Button key="copy" plain onPress={press => void safely($, 'copyMade', () => copyMade($, press.surface))}>
-            <Text bold color={MAIN}>{'⧉ Copy  '}</Text>
+            <Text bold color={copyState === 'fail' ? 'red' : copyState === 'ok' ? 'green' : MAIN}>
+              {copyState === 'ok' ? '✓ Copied  ' : copyState === 'fail' ? '✗ Not copied  ' : '⧉ Copy  '}
+            </Text>
           </Button>
         </Box>
       )
