@@ -332,14 +332,14 @@ async function sideLines($: EngineInterface, n: number, w: number, isWorking: bo
       return [
         `${B}${V}▤ ${view + 1}/${list.length}  text · ${lines} line${lines === 1 ? '' : 's'}, ${width(item.link)} characters${R}`,
         `${fg(247)}${cut(item.tidy, w)}${R}`,
-        `${fg(243)}◀ ▶ to move · ⧉ Copy puts the whole text on the clipboard${R}`,
+        `${fg(243)}Prev / Next to move · Copy puts the whole text on the clipboard${R}`,
       ]
     }
     const link = width(item.tidy) > w ? '…' + Array.from(item.tidy).slice(-(w - 1)).join('') : item.tidy
     return [
       `${B}${V}▤ ${view + 1}/${list.length}  ${item.kind === 'page' ? 'page' : 'file'} · ${cut(item.label, w - 16)}${R}`,
       `${fg(247)}${link}${R}`,
-      `${fg(243)}◀ ▶ to move · ⧉ Copy puts the ${item.kind === 'page' ? 'link' : 'path'} on the clipboard${R}`,
+      `${fg(243)}Prev / Next to move · Copy puts the ${item.kind === 'page' ? 'link' : 'path'} on the clipboard${R}`,
     ]
   }
   const message = await read($, note)
@@ -836,8 +836,8 @@ export const register: Register = on => {
       )
     } else if (isMade) {
       const nav = [
-        { key: 'prev', label: '◀ Prev', press: () => void safely($, 'moveMade', () => moveMade($, -1)) },
-        { key: 'next', label: '▶ Next', press: () => void safely($, 'moveMade', () => moveMade($, 1)) },
+        { key: 'prev', label: ' Prev ', press: () => void safely($, 'moveMade', () => moveMade($, -1)) },
+        { key: 'next', label: ' Next ', press: () => void safely($, 'moveMade', () => moveMade($, 1)) },
       ]
       left = (
         <Box key="made" flexDirection="row" flexGrow={1} flexShrink={1}>
@@ -846,11 +846,11 @@ export const register: Register = on => {
               <Button key={b.key} plain onPress={b.press}>
                 <Text bold color={MAIN}>{b.label}</Text>
               </Button>
-              <Text key={`s-${b.key}`}>{'  '}</Text>
+              <Text key={`s-${b.key}`}>{' '}</Text>
             </Box>
           ))}
           <Button key="copy" plain onPress={press => void safely($, 'copyMade', () => copyMade($, press.surface))}>
-            <Text bold color={MAIN}>{'⧉ Copy'}</Text>
+            <Text bold color={MAIN}>{' Copy '}</Text>
           </Button>
         </Box>
       )
