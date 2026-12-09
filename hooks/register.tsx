@@ -2,23 +2,26 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface } from 'claude-code'
 
 import type { Callout, HeaderInfo, Made, Usage } from '../types'
+import { keysPromptChange, keysPromptEdit, keysSessionStart, keysTurnComplete, keysTurnStart, register as registerKeys } from './keys-hooks'
 
-const frame = atom({ plugin: 'pinned-header', key: 'frame' } as const, 0)
-const info = atom({ plugin: 'pinned-header', key: 'info' } as const, null as HeaderInfo | null)
-const usage = atom({ plugin: 'pinned-header', key: 'usage' } as const, null as Usage | null)
-const showVersion = atom({ plugin: 'pinned-header', key: 'showVersion' } as const, false)
-const title = atom({ plugin: 'pinned-header', key: 'title' } as const, null as string | null)
-const buttonsShown = atom({ plugin: 'pinned-header', key: 'buttonsShown' } as const, false)
-const colour = atom({ plugin: 'pinned-header', key: 'colour' } as const, 0)
-const colourMenu = atom({ plugin: 'pinned-header', key: 'colourMenu' } as const, false)
-const made = atom({ plugin: 'pinned-header', key: 'made' } as const, [] as Made[])
-const madeView = atom({ plugin: 'pinned-header', key: 'madeView' } as const, -1)
-const titleMode = atom({ plugin: 'pinned-header', key: 'titleMode' } as const, false)
-const typedTitle = atom({ plugin: 'pinned-header', key: 'typedTitle' } as const, null as string | null)
-const callout = atom({ plugin: 'pinned-header', key: 'callout' } as const, null as Callout | null)
-const note = atom({ plugin: 'pinned-header', key: 'note' } as const, null as string | null)
+const frame = atom({ plugin: 'hud', key: 'frame' } as const, 0)
+const info = atom({ plugin: 'hud', key: 'info' } as const, null as HeaderInfo | null)
+const usage = atom({ plugin: 'hud', key: 'usage' } as const, null as Usage | null)
+const showVersion = atom({ plugin: 'hud', key: 'showVersion' } as const, false)
+const title = atom({ plugin: 'hud', key: 'title' } as const, null as string | null)
+const buttonsShown = atom({ plugin: 'hud', key: 'buttonsShown' } as const, false)
+const colour = atom({ plugin: 'hud', key: 'colour' } as const, 0)
+const colourMenu = atom({ plugin: 'hud', key: 'colourMenu' } as const, false)
+const made = atom({ plugin: 'hud', key: 'made' } as const, [] as Made[])
+const madeView = atom({ plugin: 'hud', key: 'madeView' } as const, -1)
+const titleMode = atom({ plugin: 'hud', key: 'titleMode' } as const, false)
+const typedTitle = atom({ plugin: 'hud', key: 'typedTitle' } as const, null as string | null)
+const callout = atom({ plugin: 'hud', key: 'callout' } as const, null as Callout | null)
+const note = atom({ plugin: 'hud', key: 'note' } as const, null as string | null)
 // What the Copy button says for a few seconds after a press: copied, not copied, or its usual label.
-const copied = atom({ plugin: 'pinned-header', key: 'copied' } as const, null as 'ok' | 'fail' | null)
+// Tap buttons on or off (keys-hooks.tsx reads it); the menu's ⌨ Keys flips it.
+const keysOn = atom({ plugin: 'hud', key: 'keysOn' } as const, true)
+const copied = atom({ plugin: 'hud', key: 'copied' } as const, null as 'ok' | 'fail' | null)
 
 // The mascot at its original size (9 columns), walking about in a 15-column space:
 // as wide as "⏵⏵ auto mode on" under it.
@@ -26,8 +29,8 @@ type Step = { x: number; eyes: 'front' | 'left' | 'right' | 'blink'; walk?: bool
 const EYES = { front: '▐▛███▜▌', left: '▐▛▜██▜▌', right: '▐▛██▛▜▌', blink: '▐█████▌' }
 const SPACE = 15
 const GAP = 2
-// Columns the header's lines leave empty at the right edge, for a block of tap
-// buttons another mod may float there (quick-keys). 0 gives the lines the full width.
+// Columns the header's lines leave empty at the right edge for the tap buttons
+// (keys-hooks.tsx) while they are on; the menu button is as wide.
 const RIGHT_ROOM = 18
 const steps = (xs: number[], eyes: Step['eyes'], walk = false): Step[] => xs.map(x => ({ x, eyes, walk }))
 const SCRIPT: readonly Step[] = [
@@ -52,12 +55,13 @@ const SPARKS = ['✶', '✷', '✸', '✹', '✺', '✹', '✸', '✷']
 // The menu's actions, in the order drawn: version, colour, compact and stop as a text symbol
 // alone, with spaces around it that belong to the button, so it is easy to tap.
 const MENU = [
-  { key: 'version', label: '  Ⓘ  ' },
-  { key: 'colour', label: '  ◑  ' },
-  { key: 'title', label: '✎ Title ' },
+  { key: 'version', label: ' Ⓘ ' },
+  { key: 'colour', label: ' ◑ ' },
+  { key: 'title', label: '✎ Title' },
   { key: 'made', label: '▤ Arts' },
-  { key: 'compact', label: '  ⇣  ' },
-  { key: 'stop', label: '  ■  ' },
+  { key: 'keys', label: '⌨ Keys' },
+  { key: 'compact', label: ' ⇣ ' },
+  { key: 'stop', label: ' ■ ' },
 ] as const
 
 // The main colours to choose from: a 256-colour index (the same on any terminal scheme),
@@ -88,8 +92,9 @@ let MAIN_MID = 'ansi256(140)'
 const D = '\u001b[2;39m'
 const B = '\u001b[1m'
 const R = '\u001b[0m'
-// The menu button at the right end of the bottom line: 10 columns, green, 3 dots.
-const BUTTON = 10
+// The menu button at the right end of the bottom line: as wide as the tap
+// buttons above it, drawn like their thin "more" row (│ … │ on a light fill).
+const BUTTON = RIGHT_ROOM
 
 async function useColour($: EngineInterface): Promise<void> {
   const p = PALETTE[await read($, colour)] ?? PALETTE[0]
@@ -364,7 +369,8 @@ async function sideLines($: EngineInterface, n: number, w: number, isWorking: bo
   const top = isVersionShown
     ? `${V}${state}  ${cut(`Claude Code v${data.version}`, room)}${R}`
     : `${V}${state}${job && room > 3 ? `  ${B}${cut(job, room)}` : ''}${R}`
-  return [top, `${fg(247)}${cut(`User: ${data.user} · ${data.home}`, w)}${R}`, `${fg(243)}${cut(data.cwd, w)}${R}`]
+  const who = `User: ${data.user} · ${data.home}${data.session ? ` · ${data.session}` : ''}`
+  return [top, `${fg(247)}${cut(who, w)}${R}`, `${fg(243)}${cut(data.cwd, w)}${R}`]
 }
 
 // A short title for the session's main job, from the person's prompts so far.
@@ -401,7 +407,7 @@ async function safely($: EngineInterface, what: string, run: () => Promise<void>
     await run()
   } catch (err) {
     lastError = `${what}: ${err instanceof Error ? err.message : String(err)}`
-    $.ui.toast(`pinned-header ${lastError}`, { place: 'bar', key: 'error', timeoutMs: 15000 })
+    $.ui.toast(`hud ${lastError}`, { place: 'bar', key: 'error', timeoutMs: 15000 })
   }
 }
 
@@ -412,6 +418,7 @@ async function act($: EngineInterface, key: string): Promise<void> {
   else if (key === 'compact') await compact($)
   else if (key === 'colour') await openColours($)
   else if (key === 'made') await openMade($)
+  else if (key === 'keys') await toggleKeys($)
   else await closeMenu($)
 }
 
@@ -481,6 +488,15 @@ function stop(timer: { cancel(): void } | null): void {
 function armClose($: EngineInterface): void {
   stop(closeTimer)
   closeTimer = $.clock.after(MENU_MS, () => void closeMenu($))
+}
+
+// ⌨ Keys: the tap buttons off or on, kept for the next sessions too.
+async function toggleKeys($: EngineInterface): Promise<void> {
+  const on = !(await read($, keysOn))
+  await update($, keysOn, () => on)
+  await $.store.set('keysOn', on ? '1' : '0').catch(() => undefined)
+  await closeMenu($)
+  $.ui.toast(on ? 'Tap buttons on' : 'Tap buttons off', { place: 'bar', key: 'keys', timeoutMs: 3000 })
 }
 
 async function tapMenu($: EngineInterface): Promise<void> {
@@ -603,16 +619,23 @@ async function refreshCwd($: EngineInterface): Promise<void> {
   }
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  // The tap buttons (keys-hooks.tsx): the same plugin, one hooks module.
+  registerKeys(on, options)
+
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     const { version } = await $.session.version()
     const cwd = await $.session.cwd()
     const who = await $.process
-      .run(['sh', '-c', 'id -un; printf %s "$HOME"'], { timeoutMs: 5000 })
+      .run(['sh', '-c', 'id -un; printf "%s\\n" "$HOME"; [ -n "$TMUX" ] && tmux display-message -p "#S" 2>/dev/null'], { timeoutMs: 5000 })
       .catch(() => null)
-    const [user = '?', home = ''] = (who?.stdout ?? '').split('\n')
-    await update($, info, () => ({ version, cwd: tidy(cwd, home), path: cwd, user, home }))
+    // The session's name: the tmux session it runs in, where there is one.
+    const [user = '?', home = '', session = ''] = (who?.stdout ?? '').split('\n')
+    await update($, info, () => ({ version, cwd: tidy(cwd, home), path: cwd, user, home, session: session.trim() }))
+    const keys = await $.store.get('keysOn').catch(() => null)
+    await update($, keysOn, () => keys !== '0')
+    await keysSessionStart($)
     const now = await $.session.usage().catch(() => null)
     if (now !== null) {
       await update($, usage, () => toUsage(now.context, now.rateLimits, now.cost))
@@ -644,11 +667,15 @@ export const register: Register = on => {
 
   // Remember the main loop's running turn, so the stop button can end it.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) runningTurn = e.turnId
+    if (e.agentId === undefined) {
+      runningTurn = e.turnId
+      await keysTurnStart($, e.turnId)
+    }
     return next(e)
   })
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
+      await keysTurnComplete($, e.answer)
       runningTurn = null
       pending = null
       if (e.reason !== 'refusal' && !e.isAborted && e.answer.trim() !== '') {
@@ -709,11 +736,14 @@ export const register: Register = on => {
   on('prompt.edit', async ($, e, next) => {
     const box = await next(e)
     await followTitle($, box.text)
+    await keysPromptEdit($, box.text)
     return box
   })
   on('prompt.change', async ($, e, next) => {
     await followTitle($, e.text)
-    return next(e)
+    const r = await next(e)
+    await keysPromptChange($, e.text, e.origin.kind)
+    return r
   })
 
   // /title <words>: the header's job title; /title alone lets Claude name the job.
@@ -808,7 +838,8 @@ export const register: Register = on => {
     await useColour($)
     const n = await read($, frame)
     const art = mascot(n)
-    const side = await sideLines($, n, Math.max(e.props.columns - SPACE - GAP - 1 - RIGHT_ROOM, 10), e.props.isWorking)
+    const room = (await read($, keysOn)) ? RIGHT_ROOM : 0
+    const side = await sideLines($, n, Math.max(e.props.columns - SPACE - GAP - 1 - room, 10), e.props.isWorking)
     // With fewer than 3 rows to spare (a dialog may take them), the header keeps what fits.
     const rows = art.map((row, i) => `${V}${row}${R}${' '.repeat(GAP)}${side[i] ?? ''}${R}`)
     const text = rows.slice(0, Math.min(e.props.maxRows, 3)).join('\n')
@@ -840,6 +871,7 @@ export const register: Register = on => {
     const isMade = (await read($, madeView)) >= 0
     const isTitle = await read($, titleMode)
     const copyState = await read($, copied)
+    const keysAreOn = await read($, keysOn)
     let left = usageRow
     if (isTitle) {
       left = (
@@ -895,7 +927,7 @@ export const register: Register = on => {
           {MENU.map(item => (
             <Box key={`o-${item.key}`} flexDirection="row">
               <Button key={item.key} plain onPress={() => void safely($, 'act', () => act($, item.key))}>
-                <Text bold color={MAIN} dimColor={item.key === 'stop' && !e.props.isWorking}>{item.label}</Text>
+                <Text bold color={MAIN} dimColor={(item.key === 'stop' && !e.props.isWorking) || (item.key === 'keys' && !keysAreOn)}>{item.label}</Text>
               </Button>
               <Text key={`s-${item.key}`}> </Text>
             </Box>
@@ -904,13 +936,17 @@ export const register: Register = on => {
       )
     }
     // The button: the dots alone, in the main colour, on no background.
-    const face = isMain || isColours || isMade || isTitle ? ' ✕ ' : ' ••• '
+    const face = isMain || isColours || isMade || isTitle ? '✕' : '•••'
     return (
       <Box key="hint" flexDirection="row" width={rowWidth}>
         {left}
         <Box key="button" flexShrink={0} width={BUTTON}>
           <Button key="menu" plain onPress={() => void safely($, 'tapMenu', () => tapMenu($))}>
-            <Text bold color={MAIN} wrap="clip">{centre(face, BUTTON)}</Text>
+            <Text backgroundColor="ansi256(234)" wrap="clip">
+              <Text color="ansi256(244)">│</Text>
+              <Text bold color={MAIN}>{centre(face, BUTTON - 2)}</Text>
+              <Text color="ansi256(244)">│</Text>
+            </Text>
           </Button>
         </Box>
       </Box>

@@ -1,1 +1,77 @@
-{"name": "pinned-header", "version": "0.33.0", "description": "An animated mascot header under the prompt: job title, user, folder and usage, with a menu for version, colour, title, artifacts, compact and stop", "types": "./types/index.d.ts"}
+{
+  "name": "hud",
+  "version": "1.0.0",
+  "description": "Header and tap buttons for Claude Code on a phone: an animated mascot header (state, job title, user, folder, session, usage) with a menu, and tap buttons (cursor, Send, Clear, Stop, Copy, answers to questions) that show only when useful",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "placement": {
+      "type": "string",
+      "title": "Where the buttons show",
+      "description": "header: a block at the right edge over the header's free corner (default). right: big buttons floating at the right edge, above the command line. band: small buttons in the band above the prompt.",
+      "options": [
+        "right",
+        "header",
+        "band"
+      ],
+      "default": "header"
+    },
+    "headerOffset": {
+      "type": "number",
+      "title": "Header placement: rows to move the buttons",
+      "description": "Only for placement=header. Lower number = lower on the screen (try -3, -2, -4).",
+      "default": 1
+    },
+    "headerRows": {
+      "type": "number",
+      "title": "Header placement: rows the buttons may use",
+      "description": "Only for placement=header. 7 fits two rows of big buttons and the thin ⋯ row; lower it if they cover the header.",
+      "default": 7
+    },
+    "wrapText": {
+      "type": "boolean",
+      "title": "Header placement: text wraps before the buttons",
+      "description": "The draft's last row breaks (a drawn break, not in the text) before it runs under the buttons.",
+      "default": true
+    },
+    "wrapRows": {
+      "type": "number",
+      "title": "Header placement: text rows beside the buttons",
+      "description": "How many of the draft's last rows break before the buttons.",
+      "default": 2
+    },
+    "wrapAdjust": {
+      "type": "number",
+      "title": "Header placement: where the text breaks",
+      "description": "Columns to move the break: lower = earlier (try -1, -2), higher = later.",
+      "default": 0
+    },
+    "size": {
+      "type": "string",
+      "title": "Button size on the right",
+      "description": "big: 3 rows tall with a border. small: 1 row tall.",
+      "options": [
+        "big",
+        "small"
+      ],
+      "default": "big"
+    },
+    "permissionButtons": {
+      "type": "boolean",
+      "title": "Yes / No buttons for permission questions",
+      "description": "Off: Claude Code's own permission dialog asks as usual.",
+      "default": true
+    },
+    "questionButtons": {
+      "type": "boolean",
+      "title": "Buttons for questions with options",
+      "description": "Off: Claude Code's own question dialog asks as usual.",
+      "default": true
+    },
+    "waitMinutes": {
+      "type": "number",
+      "title": "Minutes to wait for a tap",
+      "description": "After this, Claude Code's own dialog takes over the question.",
+      "default": 10
+    }
+  }
+}
