@@ -1,5 +1,12 @@
 {
-  "name": "pinned-header",
-  "owner": { "name": "cavadji" },
-  "plugins": [{ "name": "pinned-header", "source": "./" }]
+  "name": "hud",
+  "owner": {
+    "name": "cavadji"
+  },
+  "plugins": [
+    {
+      "name": "hud",
+      "source": "./"
+    }
+  ]
 }

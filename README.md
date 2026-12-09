@@ -1,9 +1,26 @@
-# pinned-header
+# hud
 
-A Claude Code mod that keeps an animated mascot header under the prompt: a ready/working spark, a short job
-title, your user and working folder, and usage figures (tokens, 5-hour limit, cost in euros). A ••• menu offers
-version, colour (8 choices), title (auto or typed with `/title`), a list of files and pages made in the session
-and of the code blocks in Claude's replies (commands, config) with a Copy button, compact and stop.
+A Claude Code mod for using Claude Code from a phone (formerly `pinned-header`, with the
+`quick-keys` tap buttons built in).
+
+- **Header** under the prompt: an animated mascot, a ready/working spark, a short job title,
+  your user, home folder and tmux session name, the working folder, and usage figures
+  (tokens, 5-hour limit, cost in euros).
+- **Menu** (the `│ ••• │` button at the right of the bottom line): version, colour (8 choices),
+  title (auto or typed with `/title`), Arts (files, pages and code blocks of the session, with
+  Copy), **⌨ Keys** (tap buttons on or off, remembered), compact and stop.
+- **Tap buttons** in the header's right corner, shown only when useful:
+  - while typing: `◀ ▶` (cursor; quick taps go further) and `« »` (word jump); `more` flips
+    to `⌫ Clear` and `⏎ Send`. The draft's last rows wrap before the buttons.
+  - Claude Code proposes a prompt (dim text): `⏎ Send` sends it as is.
+  - a reply with a code block: `Copy` copies the first one.
+  - a running turn: `■ Stop`.
+  - a question with options: one number per option, `⌨` to type your own, `✓` for multi-select.
+  - a permission question: Yes / No (unless a security plugin answers first).
+
+`/keys` shows the tap buttons' settings; change them with `/config hud.<setting>=<value>`
+(placement, headerOffset, headerRows, wrapText, wrapRows, wrapAdjust, size,
+permissionButtons, questionButtons, waitMinutes).
 
 Unofficial community mod; not made or endorsed by Anthropic.
 
@@ -12,23 +29,20 @@ Unofficial community mod; not made or endorsed by Anthropic.
 At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install pinned-header --marketplace cavadji/pinned-header
+/plugin install hud --marketplace cavadji/pinned-header
 ```
-
-Answer `y` to add the marketplace, then pick a scope (user is the default).
 
 From a shell:
 
 ```
-claude plugin install pinned-header --marketplace cavadji/pinned-header
+claude plugin install hud --marketplace cavadji/pinned-header
 ```
 
-In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins,
-Add marketplace with `cavadji/pinned-header`, then Add plugin.
+Coming from `pinned-header`: uninstall it first (`claude plugin uninstall pinned-header@pinned-header`),
+then remove its marketplace (`claude plugin marketplace remove pinned-header`) and add this one again.
 
-## What it does
+## What it does with your data
 
-- Draws the header under the prompt; `/info` shows the version, user and folder.
 - Shortens your home folder to `~` in the path it shows.
 - Network and model use, so you know before installing:
   - it asks a small model (Haiku, on your own Claude account) to name the session's job from your recent
