@@ -26,6 +26,9 @@ type Step = { x: number; eyes: 'front' | 'left' | 'right' | 'blink'; walk?: bool
 const EYES = { front: '▐▛███▜▌', left: '▐▛▜██▜▌', right: '▐▛██▛▜▌', blink: '▐█████▌' }
 const SPACE = 15
 const GAP = 2
+// Columns the header's lines leave empty at the right edge, for a block of tap
+// buttons another mod may float there (quick-keys). 0 gives the lines the full width.
+const RIGHT_ROOM = 18
 const steps = (xs: number[], eyes: Step['eyes'], walk = false): Step[] => xs.map(x => ({ x, eyes, walk }))
 const SCRIPT: readonly Step[] = [
   ...steps([3, 3, 3, 3], 'front'), ...steps([3], 'blink'), ...steps([3, 3], 'right'),
@@ -805,7 +808,7 @@ export const register: Register = on => {
     await useColour($)
     const n = await read($, frame)
     const art = mascot(n)
-    const side = await sideLines($, n, Math.max(e.props.columns - SPACE - GAP - 1, 10), e.props.isWorking)
+    const side = await sideLines($, n, Math.max(e.props.columns - SPACE - GAP - 1 - RIGHT_ROOM, 10), e.props.isWorking)
     // With fewer than 3 rows to spare (a dialog may take them), the header keeps what fits.
     const rows = art.map((row, i) => `${V}${row}${R}${' '.repeat(GAP)}${side[i] ?? ''}${R}`)
     const text = rows.slice(0, Math.min(e.props.maxRows, 3)).join('\n')
